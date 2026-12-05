@@ -5,8 +5,8 @@
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         // For now these are path dependencies on the GabKit 0.2.0 worktree. A game pins a GabKit tag or tarball instead: see README.md.
-        .gabkit = .{ .path = "../gabkit-w3-tips" },
-        .gabkit_host = .{ .path = "../gabkit-w3-tips/host" },
+        .gabkit = .{ .path = "../gabkit-release-0.2.0" },
+        .gabkit_host = .{ .path = "../gabkit-release-0.2.0/host" },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "ui", "README.md" },
 }
