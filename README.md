@@ -99,8 +99,7 @@ const tooltips = b.dependency("gabkit_tooltips", .{ .target = target, .optimize 
 exe.root_module.addImport("gk_tooltips", tooltips.module("gk_tooltips"));
 ```
 
-The extension takes `gk_ui`, `gk_ui_controls` and `gk_ui_text` from the host package (`host.module("gk_host").import_table`), and the UI
-bake dependency from `gabkit_host`'s `uiDependency`, so the game, the host and this module share one of each and no option is repeated
+The extension takes `gk_ui`, `gk_ui_controls`, `gk_ui_text` and the UI bake from `gabkit_host`'s `uiDependency` (the `gabkit_ui` instance the host builds from), so the game, the host and this module share one of each and no option is repeated
 here. Pin both GabKit packages (`gabkit`, `gabkit_host`) to one tag.
 
 ```bash

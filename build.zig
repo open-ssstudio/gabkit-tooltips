@@ -11,13 +11,15 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
 
     const gabkit = b.dependency("gabkit", .{ .target = target, .optimize = optimize });
-    // `gk_ui`, `gk_ui_controls` and the text engine come from the host package, so the host, the controls and this module share
-    // one of each, whatever options the host package builds them with.
+    // `gk_ui`, `gk_ui_controls` and the text engine come from the same `gabkit_ui` instance the host package builds from, so the host,
+    // the controls and this module share one of each, whatever options the host package uses. (`gk_host` imports `gk_ui_controls`
+    // only when agent control is on, so its import table is no place to look in a release build.)
     const host = b.dependency("gabkit_host", .{ .target = target, .optimize = optimize });
     const host_module = host.module("gk_host");
-    const gk_ui = host_module.import_table.get("gk_ui").?;
-    const gk_ui_controls = host_module.import_table.get("gk_ui_controls").?;
-    const gk_ui_text = host_module.import_table.get("gk_ui_text").?;
+    const ui = host_build.uiDependency(host, target, optimize);
+    const gk_ui = ui.module("gk_ui");
+    const gk_ui_controls = ui.module("gk_ui_controls");
+    const gk_ui_text = ui.module("gk_ui_text");
     const tips = b.addModule("gk_tooltips", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
@@ -36,7 +38,7 @@ pub fn build(b: *std.Build) void {
     const project = b.addWriteFiles();
     _ = project.addCopyDirectory(b.path("ui"), ".", .{});
     _ = project.addCopyDirectory(b.path("demo/ui"), ".", .{});
-    const bake = host_build.gabkit_ui_build.addUiBake(b, host_build.uiDependency(host, target, optimize), .{ .project = project.getDirectory(), .out_name = "demo.uib" });
+    const bake = host_build.gabkit_ui_build.addUiBake(b, ui, .{ .project = project.getDirectory(), .out_name = "demo.uib" });
 
     const demo_imports: []const std.Build.Module.Import = &.{
         .{ .name = "gk_host", .module = host_module },
