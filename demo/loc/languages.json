@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "source": "en",
+  "tables": ["Keywords"],
+  "locales": [
+    { "code": "en", "name": "English" },
+    { "code": "fr", "name": "French" }
+  ]
+}

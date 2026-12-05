@@ -1,0 +1,39 @@
+// The default card of gk_tooltips. Copy it into the game's UI project and reskin it: the layout, the tints, the styles and the
+// sprite are the game's. What the extension needs by name, as direct children of the card: `Title` and `Body` (rich text nodes),
+// and optionally `Row1` to `Row3` (the "See also" rows, each with a `Label` child). Instance it once per card depth, as the
+// last children of the screen root, hidden.
+.{
+    .kind = .component,
+    .name = "KeywordCard",
+    .root = .{
+        .name = "KeywordCard",
+        .size = .{ .w = 240, .h = .fit },
+        .padding = .{ 12, 10 },
+        .layout = .{ .column = .{ .gap = 6 } },
+        .sprite = .{ .tex = "white.png", .tint = "#232B45" },
+        .children = .{
+            .{
+                .name = "Title",
+                .size = .{ .w = .{ .percent = 100 }, .h = .fit },
+                .text = .{ .style = "tip_title", .str = .{ .rich = "-" }, .wrap = .word, .tint = "#FFE9A8" },
+            },
+            .{
+                .name = "Body",
+                .size = .{ .w = .{ .percent = 100 }, .h = .fit },
+                .text = .{ .style = "tip_body", .str = .{ .rich = "-" }, .wrap = .word, .tint = "#D6DAE6" },
+            },
+            .{ .name = "Row1", .size = .{ .w = .{ .percent = 100 }, .h = 26 }, .children = .{
+                .{ .name = "Bg", .size = .{ .w = .{ .percent = 100 }, .h = .{ .percent = 100 } }, .sprite = .{ .tex = "white.png", .tint = "#3A4670" } },
+                .{ .name = "Label", .offset = .{ 8, 0 }, .size = .{ .w = .{ .percent = 100 }, .h = .{ .percent = 100 } }, .text = .{ .style = "tip_body", .valign = .center, .wrap = .none, .tint = "#FFFFFF" } },
+            } },
+            .{ .name = "Row2", .size = .{ .w = .{ .percent = 100 }, .h = 26 }, .children = .{
+                .{ .name = "Bg", .size = .{ .w = .{ .percent = 100 }, .h = .{ .percent = 100 } }, .sprite = .{ .tex = "white.png", .tint = "#3A4670" } },
+                .{ .name = "Label", .offset = .{ 8, 0 }, .size = .{ .w = .{ .percent = 100 }, .h = .{ .percent = 100 } }, .text = .{ .style = "tip_body", .valign = .center, .wrap = .none, .tint = "#FFFFFF" } },
+            } },
+            .{ .name = "Row3", .size = .{ .w = .{ .percent = 100 }, .h = 26 }, .children = .{
+                .{ .name = "Bg", .size = .{ .w = .{ .percent = 100 }, .h = .{ .percent = 100 } }, .sprite = .{ .tex = "white.png", .tint = "#3A4670" } },
+                .{ .name = "Label", .offset = .{ 8, 0 }, .size = .{ .w = .{ .percent = 100 }, .h = .{ .percent = 100 } }, .text = .{ .style = "tip_body", .valign = .center, .wrap = .none, .tint = "#FFFFFF" } },
+            } },
+        },
+    },
+}

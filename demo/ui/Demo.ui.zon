@@ -1,0 +1,39 @@
+.{
+    .kind = .screen,
+    .name = "Demo",
+    .canvas = .{ 480, 800 },
+    .root = .{
+        .name = "Demo",
+        .children = .{
+            .{ .name = "Bg", .size = .{ .w = .{ .percent = 100 }, .h = .{ .percent = 100 } }, .sprite = .{ .tex = "white.png", .tint = "#14161C" } },
+            .{
+                .name = "Title",
+                .size = .{ .w = 440, .h = 26 },
+                .offset = .{ 20, 40 },
+                .text = .{ .style = "ui", .str = "Keyword tooltips", .halign = .center, .valign = .center, .wrap = .none, .tint = "#9AA3B8" },
+            },
+            // Text with keyword marks. `help` is a link that is no keyword: it opens nothing.
+            .{
+                .name = "Prose",
+                .size = .{ .w = 440, .h = 80 },
+                .offset = .{ 20, 100 },
+                .text = .{
+                    .style = "ui",
+                    .str = .{ .rich = "Light a <link=kw:burn><color=#FF9A5C>Burn</color></link> or <link=kw:poison><color=#8FD16B>Poison</color></link>, then let <link=kw:shock><color=#7FC8FF>Shock</color></link> finish it. Read the <link=help>help</link> page." },
+                    .halign = .start,
+                    .valign = .start,
+                    .wrap = .word,
+                    .tint = "#D6DAE6",
+                },
+            },
+            // A stat, an item and a perk of the game's own kind: sources made with `Keywords.source`.
+            .{ .name = "Crit", .instance = "Chip", .overrides = .{ .x = 40, .y = 600 } },
+            .{ .name = "Ember", .instance = "Chip", .overrides = .{ .x = 180, .y = 600 } },
+            .{ .name = "Lucky", .instance = "Chip", .overrides = .{ .x = 320, .y = 600 } },
+            // The cards are the last children of the root: they paint and hit before everything else.
+            .{ .name = "Card0", .instance = "KeywordCard", .overrides = .{ .x = 0, .y = 0, .visible = false } },
+            .{ .name = "Card1", .instance = "KeywordCard", .overrides = .{ .x = 0, .y = 0, .visible = false } },
+            .{ .name = "Card2", .instance = "KeywordCard", .overrides = .{ .x = 0, .y = 0, .visible = false } },
+        },
+    },
+}

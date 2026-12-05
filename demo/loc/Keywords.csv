@@ -1,0 +1,13 @@
+Key,en,fr
+burn.title,Burn,Brûlure
+burn.body,"Deals damage every turn. Stacks with <link=kw:poison>Poison</link> and grows with <link=stat:crit>Crit</link>. A <link=kw:burn>Burn</link> that is hit again lasts longer.","Inflige des dégâts à chaque tour. Se cumule avec le <link=kw:poison>Poison</link> et grandit avec le <link=stat:crit>Critique</link>. Une <link=kw:burn>Brûlure</link> touchée à nouveau dure plus longtemps."
+poison.title,Poison,Poison
+poison.body,"Ignores armor. Spreads when <link=kw:shock>Shock</link> hits the target.","Ignore l'armure. Se propage quand le <link=kw:shock>Choc</link> touche la cible."
+shock.title,Shock,Choc
+shock.body,Stuns the target for one turn.,Étourdit la cible pendant un tour.
+crit.title,Crit Chance,Chance critique
+crit.body,Chance to deal double damage.,Chance d'infliger le double de dégâts.
+ember.title,Ember Ring,Anneau de braise
+ember.body,"Every hit applies <link=kw:burn>Burn</link>.","Chaque coup applique une <link=kw:burn>Brûlure</link>."
+lucky.title,Lucky,Chanceux
+lucky.body,Perks use the game's own card.,Les atouts utilisent la carte du jeu.

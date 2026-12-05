@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "entries": [
+    { "source": { "type": "keyword", "id": "burn" }, "targets": [ { "type": "keyword", "id": "shock" }, { "type": "item", "id": "ember" } ] },
+    { "source": { "type": "keyword", "id": "poison" }, "targets": [ { "type": "keyword", "id": "burn" }, { "type": "stat", "id": "crit" } ] },
+    { "source": { "type": "item", "id": "ember" }, "targets": [ { "type": "keyword", "id": "burn" } ] }
+  ]
+}
