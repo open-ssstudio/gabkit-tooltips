@@ -15,7 +15,7 @@ const perk: u16 = tips.kind.first_game;
 const table = [_]tips.Entry{
     .{ .name = "burn" },
     .{ .name = "poison" },
-    .{ .name = "shock", .icon = "nope" }, // an icon the game does not have: the title shows as plain text
+    .{ .name = "shock" },
     .{ .name = "crit", .kind = tips.kind.stat, .id = @intFromEnum(Stat.crit) },
     .{ .name = "ember", .kind = tips.kind.item, .id = 5 },
     .{ .name = "lucky", .kind = perk, .id = 7 },
@@ -104,6 +104,15 @@ const Rig = struct {
         };
     }
 
+    fn bodyLen(rig: *Rig, path: []const u8) usize {
+        const str = rig.screen.runtime.readNode(rig.id(path)).?.p.text.?.str;
+        return switch (str) {
+            .baked_rich => |w| w.wire.len,
+            .literal => |s| s.len,
+            else => 0,
+        };
+    }
+
     fn hoverLink(rig: *Rig, path: []const u8, link: u16, seconds: f32) !void {
         const p = try rig.linkPoint(path, link);
         try rig.c.hover(p[0], p[1]);
@@ -145,6 +154,48 @@ test "init rejects bad tables with a named error" {
     ok.deinit();
 }
 
+test "init refuses a title or body that does not fit, instead of showing it cut or as plain text" {
+    var rig: Rig = undefined;
+    try rig.init(t.allocator, .mouse);
+    defer rig.deinit(t.allocator);
+    const cat = &rig.en;
+    const a = t.allocator;
+    // An icon the game's names do not have.
+    try t.expectError(error.BadMarkup, tips.Keywords.init(a, .{ .table = &.{.{ .name = "shock", .icon = "nope" }}, .catalog = cat }));
+    // An icon name that cannot be a name.
+    const long_icon: [tips.max_icon_name + 1]u8 = @splat('x');
+    try t.expectError(error.IconTooLong, tips.Keywords.init(a, .{ .table = &.{.{ .name = "shock", .icon = &long_icon }}, .catalog = cat }));
+    // Burn's body is longer than the buffers; so is every tag over `runs` and every link over `links`.
+    try t.expectError(error.TextTooLong, tips.Keywords.init(a, .{ .table = &.{.{ .name = "burn" }}, .catalog = cat, .limits = .{ .markup = 24 } }));
+    try t.expectError(error.TextTooLong, tips.Keywords.init(a, .{ .table = &.{.{ .name = "burn" }}, .catalog = cat, .limits = .{ .links = 1 } }));
+    // The same entry is fine with the default limits.
+    var ok = try tips.Keywords.init(a, .{ .table = &.{.{ .name = "burn" }}, .catalog = cat });
+    ok.deinit();
+}
+
+test "rowLine cuts a long title at a whole character" {
+    var buf: [8]u8 = undefined;
+    try t.expectEqualStrings("> ab", tips.rowLine(&buf, "ab"));
+    try t.expectEqualStrings("> abcdef", tips.rowLine(&buf, "abcdefgh"));
+    // Two-byte characters: 2 bytes of prefix and 6 of room make three of them; a fourth would cut one in half.
+    try t.expectEqualStrings("> ééé", tips.rowLine(&buf, "éééé"));
+    // Room for five bytes of a three-byte character's six: only one whole character fits.
+    var small: [7]u8 = undefined;
+    try t.expectEqualStrings("> 火", tips.rowLine(&small, "火火"));
+    try t.expect(std.unicode.utf8ValidateSlice(tips.rowLine(&small, "火火")));
+}
+
+const big_table = blk: {
+    @setEvalBranchQuota(100_000);
+    var entries: [64]tips.Entry = undefined;
+    for (&entries, 0..) |*e, i| e.* = .{ .name = std.fmt.comptimePrint("a_rather_long_keyword_name_for_the_stress_test_{d}", .{i}) };
+    break :blk entries;
+};
+
+test "check accepts a table of 64 long names" {
+    comptime tips.check(&big_table);
+}
+
 test "a link in text opens the keyword card: title, body, see-also rows and the links of its body" {
     var rig: Rig = undefined;
     try rig.init(t.allocator, .mouse);
@@ -174,7 +225,6 @@ test "a link in text opens the keyword card: title, body, see-also rows and the 
     try t.expectEqual(table[1].subject().id, c.tooltipSubject(1).?.id);
     try t.expect(rig.wireHas("Card1/Title", "Poison"));
     for (c.gt.s.cards[1].linkSlice()) |l| try t.expect(l.id != table[0].subject().id);
-    // Shock has an icon the game does not have: its title falls back to plain text.
     try c.closeTooltips();
     const shock = try rig.linkPoint("Prose", 3);
     try c.hover(shock[0], shock[1]);
@@ -201,6 +251,10 @@ test "stat and game-kind sources: the stat uses the default card, the perk its o
     try c.step(0.6);
     try t.expectEqual(@as(u32, 1), rig.game.perk_fills);
     try t.expect(rig.wireHas("Card0/Title", "Lucky!"));
+    // The card that showed Crit is blank before the game's own fill: no body, no rows left over.
+    try t.expect(!rig.wireHas("Card0/Body", "double"));
+    try t.expectEqual(@as(usize, 0), rig.bodyLen("Card0/Body"));
+    try t.expect(!rig.shown("Card0/Row1") and !rig.shown("Card0/Row2") and !rig.shown("Card0/Row3"));
     // A subject that is not in the table is refused when the source is made.
     try t.expectError(error.InvalidValue, rig.kw.source(c, rig.id("Crit"), .{ .kind = tips.kind.stat, .id = 99 }));
 }
@@ -210,11 +264,21 @@ test "another language of the same bake: the next card reads its rows" {
     try rig.init(t.allocator, .mouse);
     defer rig.deinit(t.allocator);
     const c = &rig.c;
-    rig.kw.setCatalog(&rig.fr);
+    try rig.hoverLink("Prose", 1, 0.6);
+    try t.expect(rig.wireHas("Card0/Title", "Burn"));
+    // The open card closes, so it opens again in the new language.
+    try rig.kw.setCatalog(c, &rig.fr);
+    try t.expect(!rig.shown("Card0"));
     try rig.hoverLink("Prose", 1, 0.6);
     try t.expect(rig.wireHas("Card0/Title", "Brûlure"));
     try t.expect(rig.wireHas("Card0/Row1/Label", "> Choc"));
     try c.closeTooltips();
+    // A catalog of another bake is refused and the language stays.
+    const other = try loc.Catalog.load(@embedFile("other.gkloc"));
+    try t.expectError(error.SchemaMismatch, rig.kw.setCatalog(c, &other));
+    try rig.hoverLink("Prose", 2, 0.6);
+    try t.expect(rig.wireHas("Card0/Title", "Poison"));
+    try t.expect(rig.wireHas("Card0/Body", "Ignore l'armure"));
 }
 
 test "touch: a tap on a link opens its card and the next tap swaps it in place" {

@@ -63,7 +63,8 @@ const builtin_kinds = [_]Kind{
     .{ .kind = kind.item, .prefix = "item", .type_name = "item" },
 };
 
-/// Sizes of the markup buffers behind a card's title and body. A text that does not fit shows as plain text.
+/// Sizes of the markup buffers behind a card's title and body. `init` and `setCatalog` parse every title and body into them and
+/// refuse one that does not fit (`error.TextTooLong`), so no card ever shows a text that was cut or changed.
 pub const Limits = struct {
     /// Bytes of one title or body, with its icon mark.
     markup: usize = 768,
@@ -73,7 +74,23 @@ pub const Limits = struct {
     links: usize = 8,
 };
 
-pub const InitError = error{ OutOfMemory, InvalidKind, UnknownKind, InvalidName, DuplicateEntry, MissingText };
+/// What is wrong with a title or body. Each is logged with the entry it is about.
+pub const TextError = error{
+    /// The text, with its icon mark, does not fit `Limits` (bytes, runs, objects or links).
+    TextTooLong,
+    /// The markup does not parse, or names an icon or style that `Options.names` does not have.
+    BadMarkup,
+    /// An entry's icon name is longer than `max_icon_name` bytes.
+    IconTooLong,
+};
+
+pub const InitError = error{ OutOfMemory, InvalidKind, UnknownKind, InvalidName, DuplicateEntry, MissingText, TooManyEntries } || TextError;
+
+/// What `Keywords.setCatalog` refuses: a catalog from another bake, or a text that does not fit.
+pub const CatalogError = error{SchemaMismatch} || TextError || Error;
+
+/// The longest icon name an entry may have, in bytes.
+pub const max_icon_name = 64;
 
 pub const Options = struct {
     /// The game's entries. Borrowed: it must outlive the `Keywords`.
@@ -114,11 +131,17 @@ const LocIds = struct { title: u32, body: ?u32 };
 /// as `comptime tooltips.check(&table)`. `init` checks the same at run time.
 pub fn check(comptime table: []const Entry) void {
     comptime {
+        // Each pair costs a name comparison, each entry a hash and a scan of its name.
+        var longest: usize = 0;
+        for (table) |e| longest = @max(longest, e.name.len);
+        @setEvalBranchQuota(10_000 + table.len * (longest + 8) * 64 + table.len * table.len * (longest + 8) * 4);
+        var subjects: [table.len]Subject = undefined;
+        for (table, &subjects) |e, *slot| slot.* = e.subject();
         for (table, 0..) |a, i| {
             if (!validName(a.name)) @compileError("tooltips: bad entry name '" ++ a.name ++ "'");
-            for (table[0..i]) |b| {
+            for (table[0..i], subjects[0..i]) |b, other| {
                 if (a.kind == b.kind and std.mem.eql(u8, a.name, b.name)) @compileError("tooltips: entry '" ++ a.name ++ "' is listed twice");
-                if (a.subject().kind == b.subject().kind and a.subject().id == b.subject().id) @compileError("tooltips: entries '" ++ a.name ++ "' and '" ++ b.name ++ "' share a subject");
+                if (subjects[i].kind == other.kind and subjects[i].id == other.id) @compileError("tooltips: entries '" ++ a.name ++ "' and '" ++ b.name ++ "' share a subject");
             }
         }
     }
@@ -136,9 +159,13 @@ pub const Keywords = struct {
     loc_table: []const u8,
     entries: []const Entry,
     kinds: []const Kind,
+    /// The subject of each entry, saved so a lookup never hashes a name.
+    subjects: []const Subject,
     /// Entry indexes sorted by (kind, name), and by subject.
     by_name: []const u16,
     by_subject: []const u16,
+    /// The loc schema of the catalog `init` got; `setCatalog` takes only catalogs of the same one.
+    schema: u64,
     loc_ids: []const LocIds,
     limits: []const tips.KindLimit,
     names: ui.rich.Names,
@@ -174,16 +201,14 @@ pub const Keywords = struct {
             limit_n += 1;
         };
 
-        if (o.table.len > std.math.maxInt(u16)) return error.OutOfMemory;
+        if (o.table.len > std.math.maxInt(u16)) return error.TooManyEntries;
         const loc_ids = try a.alloc(LocIds, o.table.len);
-        for (o.table, 0..) |e, i| {
+        const subjects = try a.alloc(Subject, o.table.len);
+        for (o.table, subjects, loc_ids) |e, *subject, *ids| {
             if (!validName(e.name)) return error.InvalidName;
             _ = kindIn(kinds, e.kind) orelse return error.UnknownKind;
-            for (o.table[0..i]) |p| {
-                const same_subject = p.subject().kind == e.subject().kind and p.subject().id == e.subject().id;
-                if (same_subject or (p.kind == e.kind and std.mem.eql(u8, p.name, e.name))) return error.DuplicateEntry;
-            }
-            loc_ids[i] = try findText(o.catalog, o.loc_table, e.name);
+            subject.* = e.subject();
+            ids.* = try findText(o.catalog, o.loc_table, e.name);
         }
 
         const by_name = try a.alloc(u16, o.table.len);
@@ -193,20 +218,30 @@ pub const Keywords = struct {
             s.* = @intCast(i);
         }
         std.mem.sort(u16, by_name, o.table, lessByName);
-        std.mem.sort(u16, by_subject, o.table, lessBySubject);
+        std.mem.sort(u16, by_subject, subjects, lessBySubject);
+        // Sorted, a duplicate is next to its twin.
+        for (by_name[0..by_name.len -| 1], by_name[@min(1, by_name.len)..]) |x, y| {
+            if (o.table[x].kind == o.table[y].kind and std.mem.eql(u8, o.table[x].name, o.table[y].name)) return error.DuplicateEntry;
+        }
+        for (by_subject[0..by_subject.len -| 1], by_subject[@min(1, by_subject.len)..]) |x, y| {
+            if (subjects[x].kind == subjects[y].kind and subjects[x].id == subjects[y].id) return error.DuplicateEntry;
+        }
 
         const cap: ui.rich.Capacity = .{ .text = o.limits.markup, .runs = o.limits.runs, .styles = o.limits.runs, .objects = o.limits.objects, .links = o.limits.links, .slots = 0, .depth = o.limits.runs };
         // Everything is allocated before `arena` is copied into the result.
         const buffers = try cap.alloc(a);
         const scratch = try a.alloc(u8, o.limits.markup);
+        try checkTexts(o.catalog, o.table, loc_ids, o.names, buffers, scratch);
         return .{
             .arena = arena,
             .catalog = o.catalog,
             .loc_table = o.loc_table,
             .entries = o.table,
             .kinds = kinds,
+            .subjects = subjects,
             .by_name = by_name,
             .by_subject = by_subject,
+            .schema = o.catalog.schemaHash(),
             .loc_ids = loc_ids,
             .limits = limits,
             .names = o.names,
@@ -223,9 +258,17 @@ pub const Keywords = struct {
         kw.* = undefined;
     }
 
-    /// The next language of the same bake: its loc ids are the ones `init` found. Call it before the next card opens.
-    pub fn setCatalog(kw: *Keywords, catalog: *const loc.Catalog) void {
+    /// Switches to the next language of the same bake, whose loc ids are the ones `init` found. A catalog of another bake is
+    /// refused (`error.SchemaMismatch`), and so is one with a title or body that does not fit `Limits`; the old language stays
+    /// then. The open cards close, so they open again in the new language.
+    pub fn setCatalog(kw: *Keywords, c: *Controls, catalog: *const loc.Catalog) CatalogError!void {
+        if (catalog.schemaHash() != kw.schema) {
+            std.log.warn("gk_tooltips: the catalog is from another loc bake", .{});
+            return error.SchemaMismatch;
+        }
+        try checkTexts(catalog, kw.entries, kw.loc_ids, kw.names, kw.buffers, kw.scratch);
         kw.catalog = catalog;
+        try c.closeTooltips();
     }
 
     // ── lookups ──────────────────────────────────────────────────────────────────────────────
@@ -273,7 +316,7 @@ pub const Keywords = struct {
         var hi: usize = kw.by_subject.len;
         while (lo < hi) {
             const mid = lo + (hi - lo) / 2;
-            const e = kw.entries[kw.by_subject[mid]].subject();
+            const e = kw.subjects[kw.by_subject[mid]];
             const order = if (e.kind != s.kind) std.math.order(e.kind, s.kind) else std.math.order(e.id, s.id);
             switch (order) {
                 .lt => lo = mid + 1,
@@ -314,7 +357,7 @@ pub const Keywords = struct {
 
     /// Makes every `<link=...>` in the text node a source: a mark that names an entry opens its card on hover, tap or long-press.
     pub fn text(kw: *Keywords, c: *Controls, node: Id) Error!void {
-        try c.setTooltipSource(node, .{ .text_links = true, .strategy = kw.strategy });
+        try c.setTooltipSource(node, .{ .subject = tips.no_subject, .text_links = true, .strategy = kw.strategy });
     }
 
     /// Makes the node a source of the entry the subject names (a stat chip, an item slot).
@@ -350,8 +393,14 @@ pub const Keywords = struct {
         const kw = self(ctx);
         const i = kw.indexOfSubject(f.subject) orelse return error.InvalidValue;
         const e = &kw.entries[i];
-        if (kw.kindInfo(e.kind).fill) |custom| return custom(kw.ctx, c, f, e);
         const n = &kw.cards[f.depth];
+        if (kw.kindInfo(e.kind).fill) |custom| {
+            // The card may still show the last subject: its own fill starts from a blank default card.
+            try c.screen.node(n.title).set(.text, .{ .literal = "" });
+            if (n.body != 0) try c.screen.node(n.body).set(.text, .{ .literal = "" });
+            for (n.rows) |row| if (row != 0) try c.screen.node(row).set(.visible, false);
+            return custom(kw.ctx, c, f, e);
+        }
         const ids = kw.loc_ids[i];
         try kw.setRich(c, n.title, e.icon, ids.title);
         if (n.body != 0) {
@@ -364,27 +413,64 @@ pub const Keywords = struct {
             try c.screen.node(row).set(.visible, has);
             if (!has) continue;
             f.rows[r] = row;
-            var buf: [96]u8 = undefined;
+            var buf: [row_label_bytes]u8 = undefined;
             const target = kw.entryOf(f.links[r]);
             const title = if (target) |t| kw.catalog.plain(kw.loc_ids[kw.indexOfSubject(t.subject()).?].title) else "";
-            const line = std.fmt.bufPrint(&buf, "> {s}", .{title}) catch buf[0..];
-            try c.screen.node(label).set(.text, .{ .literal = line });
+            try c.screen.node(label).set(.text, .{ .literal = rowLine(&buf, title) });
         }
     }
 
-    /// Writes loc row `id` into a rich-text node. A markup that does not fit the buffers or names an unknown icon or style shows
-    /// as plain text.
+    /// Writes loc row `id` into a rich-text node, after the icon when there is one. `init` and `setCatalog` parsed it already, so an
+    /// error here means the names or buffers changed under them.
     fn setRich(kw: *Keywords, c: *Controls, node: Id, icon: []const u8, id: u32) Error!void {
-        const markup = kw.catalog.markupOf(id);
-        const src = if (icon.len == 0) markup else std.fmt.bufPrint(kw.scratch, "<icon={s}/> {s}", .{ icon, markup }) catch markup;
-        var diag: ui.rich.Diagnostic = undefined;
-        const args: ui.rich.Arguments = @splat(null);
-        const handle = c.screen.node(node);
-        if (ui.rich.parse(src, kw.names, args, kw.buffers, &diag)) |attrs| {
-            try handle.setRich(attrs);
-        } else |_| try handle.set(.text, .{ .literal = kw.catalog.plain(id) });
+        const attrs = richOf(kw.catalog.markupOf(id), icon, "card", kw.names, kw.buffers, kw.scratch) catch return error.InvalidValue;
+        try c.screen.node(node).setRich(attrs);
     }
 };
+
+/// Bytes of a card row's label: "> " and the target's title.
+const row_label_bytes = 96;
+
+/// "> " and `title`, cut at the last whole character that fits `buf`.
+pub fn rowLine(buf: []u8, title: []const u8) []const u8 {
+    const prefix = "> ";
+    @memcpy(buf[0..prefix.len], prefix);
+    const room = buf.len - prefix.len;
+    var n = @min(title.len, room);
+    // A byte that starts no character (10xxxxxx) belongs to the one before it: cut before that character.
+    while (n > 0 and n < title.len and title[n] & 0xC0 == 0x80) n -= 1;
+    @memcpy(buf[prefix.len..][0..n], title[0..n]);
+    return buf[0 .. prefix.len + n];
+}
+
+/// Parses `markup`, behind an icon mark when `icon` is not empty.
+fn richOf(markup: []const u8, icon: []const u8, what: []const u8, names: ui.rich.Names, buffers: ui.rich.Buffers, scratch: []u8) TextError!ui.rich.Attributed {
+    if (icon.len > max_icon_name) return error.IconTooLong;
+    const src = if (icon.len == 0) markup else std.fmt.bufPrint(scratch, "<icon={s}/> {s}", .{ icon, markup }) catch {
+        std.log.warn("gk_tooltips: the {s} '{s}' with its icon is longer than Limits.markup", .{ what, markup });
+        return error.TextTooLong;
+    };
+    var diag: ui.rich.Diagnostic = undefined;
+    const args: ui.rich.Arguments = @splat(null);
+    return ui.rich.parse(src, names, args, buffers, &diag) catch |err| switch (err) {
+        error.NoSpace => {
+            std.log.warn("gk_tooltips: the {s} '{s}' does not fit Limits (text, runs, objects or links)", .{ what, markup });
+            return error.TextTooLong;
+        },
+        error.InvalidMarkup => {
+            std.log.warn("gk_tooltips: the {s} '{s}' is not valid markup (offset {d}: {s})", .{ what, markup, diag.offset, @tagName(diag.reason) });
+            return error.BadMarkup;
+        },
+    };
+}
+
+/// Parses every title (behind its icon) and body once, so a card never meets a text that does not fit.
+fn checkTexts(catalog: *const loc.Catalog, entries: []const Entry, loc_ids: []const LocIds, names: ui.rich.Names, buffers: ui.rich.Buffers, scratch: []u8) TextError!void {
+    for (entries, loc_ids) |e, ids| {
+        _ = try richOf(catalog.markupOf(ids.title), e.icon, e.name, names, buffers, scratch);
+        if (ids.body) |body| _ = try richOf(catalog.markupOf(body), "", e.name, names, buffers, scratch);
+    }
+}
 
 fn kindIn(kinds: []const Kind, k: u16) ?*const Kind {
     for (kinds) |*p| if (p.kind == k) return p;
@@ -398,9 +484,9 @@ fn lessByName(table: []const Entry, a: u16, b: u16) bool {
     return std.mem.lessThan(u8, x.name, y.name);
 }
 
-fn lessBySubject(table: []const Entry, a: u16, b: u16) bool {
-    const x = table[a].subject();
-    const y = table[b].subject();
+fn lessBySubject(subjects: []const Subject, a: u16, b: u16) bool {
+    const x = subjects[a];
+    const y = subjects[b];
     if (x.kind != y.kind) return x.kind < y.kind;
     return x.id < y.id;
 }
