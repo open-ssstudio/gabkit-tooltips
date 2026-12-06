@@ -1,12 +1,12 @@
 .{
     .name = .gabkit_tooltips,
-    .version = "0.0.0",
+    .version = "0.2.0",
     .fingerprint = 0xe46d991b4154c6c7,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
-        // For now these are path dependencies on the GabKit 0.2.0 worktree. A game pins a GabKit tag or tarball instead: see README.md.
-        .gabkit = .{ .path = "../gabkit-release-0.2.0" },
-        .gabkit_host = .{ .path = "../gabkit-release-0.2.0/host" },
+        // Path dependencies on the GabKit main checkout beside this repo (tag v0.2.0), the way GabKit games pin it: see README.md.
+        .gabkit = .{ .path = "../gabkit" },
+        .gabkit_host = .{ .path = "../gabkit/host" },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "ui", "README.md" },
 }

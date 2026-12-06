@@ -91,8 +91,8 @@ an event or a card fill allocates nothing once the screen's text storage is warm
 
 ## Build and check
 
-GabKit is a path dependency for now (`build.zig.zon`: `../gabkit-w3-tips` and its `/host`). These paths will move to a GabKit tag (or the
-release branch checkout) once the core changes are released; a game pins GabKit the way its own `build.zig.zon` does, then adds this repo with `zig fetch --save <url>` (or a path) and in its `build.zig`:
+GabKit is a path dependency on the GabKit checkout beside this repo (`build.zig.zon`: `../gabkit` and `../gabkit/host`, on tag `v0.2.0`),
+the way GabKit games pin it. A game pins GabKit the way its own `build.zig.zon` does, then adds this repo with `zig fetch --save <url>` (or a path) and in its `build.zig`:
 
 ```zig
 const tooltips = b.dependency("gabkit_tooltips", .{ .target = target, .optimize = optimize });
